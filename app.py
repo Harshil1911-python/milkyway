@@ -4,8 +4,8 @@ from datetime import datetime
 import os
 
 app = Flask(__name__)
-app.secret_key = 'milkyway-secret-key-change-in-production'
-app.config['DATABASE'] = os.path.join(os.path.dirname(__file__), 'milkyway.db')
+app.secret_key = os.environ.get('SECRET_KEY', 'milkyway-secret-key-change-in-production')
+app.config['DATABASE'] = __import__('core.db', fromlist=['get_db_path']).get_db_path()
 
 def get_db():
     db = getattr(g, '_database', None)
@@ -26,118 +26,9 @@ def log_activity(action, details):
     db.commit()
 
 def init_db():
+    from core.db import init_app_tables
     with app.app_context():
-        db = get_db()
-        db.executescript('''
-            CREATE TABLE IF NOT EXISTS memories (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT,
-                source_ai TEXT,
-                project TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS projects (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                description TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS activities (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                action TEXT NOT NULL,
-                details TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS connected_ais (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                status TEXT DEFAULT 'offline',
-                last_sync TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS documents (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT,
-                file_type TEXT DEFAULT 'text',
-                project TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS knowledge (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT NOT NULL,
-                content TEXT,
-                tags TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS mcp_connections (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                endpoint TEXT,
-                status TEXT DEFAULT 'disconnected',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS profile (
-                id INTEGER PRIMARY KEY CHECK (id = 1),
-                name TEXT DEFAULT 'Explorer',
-                role TEXT DEFAULT 'Administrator',
-                photo TEXT DEFAULT '',
-                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-            CREATE TABLE IF NOT EXISTS automations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT NOT NULL,
-                trigger_type TEXT,
-                action TEXT,
-                status TEXT DEFAULT 'active',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-        ''')
-
-        if db.execute('SELECT COUNT(*) FROM memories').fetchone()[0] == 0:
-            db.executemany('INSERT INTO memories (title, content, source_ai, project) VALUES (?,?,?,?)', [
-                ('Project Architecture Decision', 'Decided to use SQLite + MCP for local context sharing between different AIs', 'Claude', 'Milkyway Core'),
-                ('User Preference', 'Prefers dark mode and concise responses. Always explain technical decisions.', 'Grok', 'Personal'),
-                ('API Design Notes', 'MCP tools should support: save_context, recall_context, list_projects, search_memories', 'GPT-4', 'Milkyway Core'),
-                ('Meeting Summary', 'Discussed adding vector search for semantic recall of past contexts', 'Claude', 'Milkyway Core'),
-            ])
-            db.executemany('INSERT INTO projects (name, description) VALUES (?,?)', [
-                ('Milkyway Core', 'Main context sharing system via MCP protocol'),
-                ('Personal Assistant', 'Long-term memory for daily tasks and preferences'),
-                ('Research Notes', 'Academic paper summaries and research insights'),
-            ])
-            db.executemany('INSERT INTO activities (action, details) VALUES (?,?)', [
-                ('System', 'Added new memory from Claude'),
-                ('System', 'Synced context to Grok'),
-                ('System', 'Created project: Milkyway Core'),
-                ('System', 'Updated memory: API Design Notes'),
-                ('System', 'Connected new AI: GPT-4'),
-            ])
-            db.executemany('INSERT INTO connected_ais (name, status, last_sync) VALUES (?,?,?)', [
-                ('Claude', 'online', datetime.now().strftime('%Y-%m-%d %H:%M:%S')),
-                ('Grok', 'online', datetime.now().strftime('%Y-%m-%d %H:%M:%S')),
-                ('GPT-4', 'offline', None),
-                ('Gemini', 'offline', None),
-            ])
-            db.executemany('INSERT INTO documents (title, content, file_type, project) VALUES (?,?,?,?)', [
-                ('MCP Protocol Spec', 'Model Context Protocol allows standardized context sharing...', 'markdown', 'Milkyway Core'),
-                ('Architecture Diagram Notes', 'Local MCP server sits between AIs and SQLite store...', 'text', 'Milkyway Core'),
-            ])
-            db.executemany('INSERT INTO knowledge (title, content, tags) VALUES (?,?,?)', [
-                ('What is MCP?', 'Model Context Protocol is a standard for connecting AI models to external tools and data sources.', 'mcp,protocol,ai'),
-                ('Vector Embeddings', 'Embeddings convert text into numerical vectors so similar meanings can be found by distance.', 'vectors,embeddings,search'),
-            ])
-            db.executemany('INSERT INTO mcp_connections (name, endpoint, status) VALUES (?,?,?)', [
-                ('Local MCP Server', 'stdio://localhost', 'connected'),
-                ('Claude Desktop Bridge', 'sse://localhost:8080', 'disconnected'),
-            ])
-            db.execute("INSERT OR IGNORE INTO profile (id, name, role) VALUES (1, 'Explorer', 'Administrator')")
-            db.executemany('INSERT INTO automations (name, trigger_type, action, status) VALUES (?,?,?,?)', [
-                ('Auto-save Claude chats', 'new_conversation', 'save_to_memories', 'active'),
-                ('Sync to Grok weekly', 'schedule', 'push_context', 'paused'),
-            ])
-            db.commit()
-
+        init_app_tables()
 
 def get_profile():
     db = get_db()
@@ -148,7 +39,6 @@ def get_profile():
         row = db.execute('SELECT * FROM profile WHERE id = 1').fetchone()
     return row
 
-# ---------- DASHBOARD ----------
 @app.context_processor
 def inject_profile():
     try:
@@ -171,7 +61,6 @@ def dashboard():
         recent_activities=db.execute('SELECT * FROM activities ORDER BY created_at DESC LIMIT 6').fetchall(),
     )
 
-# ---------- MEMORIES ----------
 @app.route('/memories')
 def memories():
     db = get_db()
@@ -204,7 +93,6 @@ def delete_memory(id):
         flash('Memory deleted', 'success')
     return redirect(url_for('memories'))
 
-# ---------- PROJECTS ----------
 @app.route('/projects')
 def projects():
     db = get_db()
@@ -234,7 +122,6 @@ def delete_project(id):
         flash('Project deleted', 'success')
     return redirect(url_for('projects'))
 
-# ---------- DOCUMENTS ----------
 @app.route('/documents')
 def documents():
     db = get_db()
@@ -267,7 +154,6 @@ def delete_document(id):
         flash('Document deleted', 'success')
     return redirect(url_for('documents'))
 
-# ---------- KNOWLEDGE BASE ----------
 @app.route('/knowledge')
 def knowledge():
     db = get_db()
@@ -298,7 +184,6 @@ def delete_knowledge(id):
         flash('Entry deleted', 'success')
     return redirect(url_for('knowledge'))
 
-# ---------- CONNECTED AIs ----------
 @app.route('/ais')
 def ais():
     db = get_db()
@@ -330,7 +215,6 @@ def add_ai():
     flash(f'{name} added!', 'success')
     return redirect(url_for('ais'))
 
-# ---------- AUTOMATIONS ----------
 @app.route('/automations')
 def automations():
     db = get_db()
@@ -371,7 +255,6 @@ def delete_automation(id):
         flash('Automation deleted', 'success')
     return redirect(url_for('automations'))
 
-# ---------- MCP CONNECTIONS ----------
 @app.route('/mcp')
 def mcp():
     db = get_db()
@@ -412,7 +295,6 @@ def delete_mcp(id):
         flash('Connection removed', 'success')
     return redirect(url_for('mcp'))
 
-# ---------- ANALYTICS ----------
 @app.route('/analytics')
 def analytics():
     db = get_db()
@@ -424,27 +306,21 @@ def analytics():
         total_docs=db.execute('SELECT COUNT(*) FROM documents').fetchone()[0],
         total_knowledge=db.execute('SELECT COUNT(*) FROM knowledge').fetchone()[0],
         total_activities=db.execute('SELECT COUNT(*) FROM activities').fetchone()[0],
-        by_ai=by_ai,
-        by_project=by_project)
+        by_ai=by_ai, by_project=by_project)
 
-# ---------- HISTORY ----------
 @app.route('/history')
 def history():
     db = get_db()
-    return render_template('history.html',
-        activities=db.execute('SELECT * FROM activities ORDER BY created_at DESC LIMIT 50').fetchall())
+    return render_template('history.html', activities=db.execute('SELECT * FROM activities ORDER BY created_at DESC LIMIT 50').fetchall())
 
-# ---------- PRIVACY ----------
 @app.route('/privacy')
 def privacy():
     return render_template('privacy.html')
 
-# ---------- SETTINGS ----------
 @app.route('/settings')
 def settings():
     return render_template('settings.html')
 
-# ---------- GLOBAL SEARCH ----------
 @app.route('/search')
 def search():
     q = request.args.get('q', '').strip()
@@ -452,36 +328,21 @@ def search():
     memories, documents, knowledge, projects = [], [], [], []
     if q:
         like = f'%{q}%'
-        memories = db.execute(
-            'SELECT * FROM memories WHERE title LIKE ? OR content LIKE ? OR source_ai LIKE ? OR project LIKE ? ORDER BY created_at DESC',
-            (like, like, like, like)
-        ).fetchall()
-        documents = db.execute(
-            'SELECT * FROM documents WHERE title LIKE ? OR content LIKE ? OR project LIKE ? ORDER BY created_at DESC',
-            (like, like, like)
-        ).fetchall()
-        knowledge = db.execute(
-            'SELECT * FROM knowledge WHERE title LIKE ? OR content LIKE ? OR tags LIKE ? ORDER BY created_at DESC',
-            (like, like, like)
-        ).fetchall()
-        projects = db.execute(
-            'SELECT * FROM projects WHERE name LIKE ? OR description LIKE ? ORDER BY created_at DESC',
-            (like, like)
-        ).fetchall()
+        memories = db.execute('SELECT * FROM memories WHERE title LIKE ? OR content LIKE ? OR source_ai LIKE ? OR project LIKE ? ORDER BY created_at DESC', (like, like, like, like)).fetchall()
+        documents = db.execute('SELECT * FROM documents WHERE title LIKE ? OR content LIKE ? OR project LIKE ? ORDER BY created_at DESC', (like, like, like)).fetchall()
+        knowledge = db.execute('SELECT * FROM knowledge WHERE title LIKE ? OR content LIKE ? OR tags LIKE ? ORDER BY created_at DESC', (like, like, like)).fetchall()
+        projects = db.execute('SELECT * FROM projects WHERE name LIKE ? OR description LIKE ? ORDER BY created_at DESC', (like, like)).fetchall()
     return render_template('search.html', q=q, memories=memories, documents=documents, knowledge=knowledge, projects=projects)
 
-
-# ---------- PROFILE ----------
 @app.route('/profile/update', methods=['POST'])
 def update_profile():
     name = request.form.get('name', '').strip() or 'Explorer'
     role = request.form.get('role', '').strip() or 'Administrator'
     db = get_db()
-
     photo_path = ''
     file = request.files.get('photo')
     if file and file.filename:
-        import os, uuid
+        import uuid
         ext = os.path.splitext(file.filename)[1].lower()
         if ext in ['.jpg', '.jpeg', '.png', '.gif', '.webp']:
             fname = f'profile_{uuid.uuid4().hex[:8]}{ext}'
@@ -489,25 +350,67 @@ def update_profile():
             os.makedirs(upload_dir, exist_ok=True)
             file.save(os.path.join(upload_dir, fname))
             photo_path = f'uploads/{fname}'
-
-    existing = db.execute('SELECT photo FROM profile WHERE id = 1').fetchone()
     if photo_path:
-        db.execute('UPDATE profile SET name=?, role=?, photo=?, updated_at=CURRENT_TIMESTAMP WHERE id=1',
-                   (name, role, photo_path))
+        db.execute('UPDATE profile SET name=?, role=?, photo=?, updated_at=CURRENT_TIMESTAMP WHERE id=1', (name, role, photo_path))
     else:
-        db.execute('UPDATE profile SET name=?, role=?, updated_at=CURRENT_TIMESTAMP WHERE id=1',
-                   (name, role))
+        db.execute('UPDATE profile SET name=?, role=?, updated_at=CURRENT_TIMESTAMP WHERE id=1', (name, role))
     db.commit()
     log_activity('Profile', f'Updated profile: {name}')
     flash('Profile updated!', 'success')
     return redirect(request.referrer or url_for('dashboard'))
 
+@app.route('/api/memories')
+def api_list_memories():
+    from core.db import connect, init_app_tables
+    init_app_tables()
+    limit = min(int(request.args.get('limit', 20)), 100)
+    conn = connect()
+    try:
+        rows = conn.execute('SELECT id, title, content, source_ai, project, created_at FROM memories ORDER BY created_at DESC LIMIT ?', (limit,)).fetchall()
+        return {'ok': True, 'count': len(rows), 'memories': [dict(r) for r in rows]}
+    finally:
+        conn.close()
+
+@app.route('/api/memories', methods=['POST'])
+def api_add_memory():
+    from core.db import connect, init_app_tables
+    init_app_tables()
+    data = request.get_json(silent=True) or {}
+    title = (data.get('title') or request.form.get('title') or '').strip()
+    if not title:
+        return {'ok': False, 'error': 'title required'}, 400
+    content = data.get('content') or request.form.get('content') or ''
+    source_ai = data.get('source_ai') or request.form.get('source_ai') or 'API'
+    project = data.get('project') or request.form.get('project') or 'General'
+    conn = connect()
+    try:
+        cur = conn.execute('INSERT INTO memories (title, content, source_ai, project) VALUES (?,?,?,?)', (title, content, source_ai, project))
+        conn.commit()
+        mid = cur.lastrowid
+    finally:
+        conn.close()
+    log_activity('Memory', f'API add: {title}')
+    return {'ok': True, 'id': mid, 'title': title}
+
+@app.route('/api/health')
+def api_health():
+    from core.db import connect, init_app_tables, get_db_path
+    init_app_tables()
+    conn = connect()
+    try:
+        n = conn.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+    finally:
+        conn.close()
+    return {'ok': True, 'memories': n, 'db_path': get_db_path()}
+
+try:
+    from routes.oauth import oauth_bp
+    if 'oauth' not in app.blueprints:
+        app.register_blueprint(oauth_bp)
+except Exception:
+    pass
 
 if __name__ == '__main__':
-    # Reset DB so new tables appear
-    db_path = app.config['DATABASE']
-    if os.path.exists(db_path):
-        os.remove(db_path)
     init_db()
     print('\n🚀 Milkyway Dashboard running!')
     print('👉 http://127.0.0.1:5000\n')
