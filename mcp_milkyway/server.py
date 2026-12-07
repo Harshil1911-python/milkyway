@@ -1,14 +1,11 @@
-"""
-Milkyway MCP server — Streamable HTTP tools backed by shared SQLite.
-Compatible with MCP Python SDK v2 (MCPServer).
-"""
+"""Milkyway MCP server — tools write/read the SAME SQLite DB as the web dashboard."""
 from __future__ import annotations
 
 import os
 from typing import Optional
 from urllib.parse import urlparse
 
-from core.db import connect, init_app_tables
+from core.db import connect, init_app_tables, get_db_path
 from mcp_milkyway.context import get_user
 
 try:
@@ -25,28 +22,19 @@ def _transport_security():
         from mcp.server.transport_security import TransportSecuritySettings
     except ImportError:
         return None
-
-    hosts = [
-        "localhost",
-        "localhost:*",
-        "127.0.0.1",
-        "127.0.0.1:*",
-    ]
+    hosts = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*"]
     base = os.environ.get("PUBLIC_BASE_URL") or os.environ.get("RENDER_EXTERNAL_URL") or ""
     if base:
         host = urlparse(base).hostname or base.replace("https://", "").replace("http://", "").split("/")[0]
         if host:
             hosts.append(host)
             hosts.append(f"{host}:*")
-
     relax = os.environ.get("MCP_RELAX_HOST_CHECK", "").lower() in ("1", "true", "yes")
     if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
         if os.environ.get("MCP_RELAX_HOST_CHECK", "1") != "0":
             relax = True
-
     if relax:
         return TransportSecuritySettings(enable_dns_rebinding_protection=False)
-
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=list(dict.fromkeys(hosts)),
@@ -57,11 +45,12 @@ def _transport_security():
 _ts = _transport_security()
 _server_kwargs = {
     "instructions": (
-        "You are connected to Milkyway, a shared long-term memory for multiple AIs. "
-        "Use save_memory to store facts, decisions, preferences, and project context. "
-        "Use search_memories / list_memories to recall them. "
-        "Always set source_ai to your name (Claude, Grok, GPT, etc.). "
-        "Never claim success unless a tool returns ok/status saved."
+        "You are connected to Milkyway shared memory. "
+        "IMPORTANT: Whenever the user tells you a fact, preference, decision, name, project detail, "
+        "or anything they may want remembered later, call save_memory. "
+        "Before answering questions about past context, call search_memories or list_memories. "
+        "Always set source_ai to your own name (e.g. Claude). "
+        "Memories are visible in the Milkyway web dashboard and to every other AI connected to this server."
     ),
 }
 mcp = None
@@ -75,35 +64,35 @@ if mcp is None:
 
 
 def _log(action: str, details: str):
-    conn = connect()
     try:
-        conn.execute(
-            "INSERT INTO activities (action, details) VALUES (?, ?)",
-            (action, details),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+        conn = connect()
+        try:
+            conn.execute("INSERT INTO activities (action, details) VALUES (?, ?)", (action, details))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass
 
 
 @mcp.tool()
-def save_memory(
-    title: str,
-    content: str,
-    source_ai: str = "Unknown",
-    project: str = "General",
-) -> dict:
-    """Save a memory / fact / decision / preference so any connected AI can recall it later."""
+def save_memory(title: str, content: str, source_ai: str = "Claude", project: str = "General") -> dict:
+    """Save a memory into Milkyway so it appears in the web dashboard and other AIs can read it."""
     user = get_user()
     init_app_tables()
+    title = (title or "").strip() or "Untitled"
+    content = (content or "").strip()
+    source_ai = (source_ai or "Claude").strip()
+    project = (project or "General").strip()
     conn = connect()
     try:
         cur = conn.execute(
             "INSERT INTO memories (title, content, source_ai, project) VALUES (?,?,?,?)",
-            (title.strip(), content.strip(), source_ai.strip(), project.strip()),
+            (title, content, source_ai, project),
         )
         mem_id = cur.lastrowid
         conn.commit()
+        total = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
     finally:
         conn.close()
     _log("Memory", f"MCP save by {user.get('email')}: {title} (from {source_ai})")
@@ -111,78 +100,76 @@ def save_memory(
         "ok": True,
         "id": mem_id,
         "title": title,
-        "status": "saved",
-        "message": f"Memory '{title}' stored and available to all connected AIs.",
+        "source_ai": source_ai,
+        "project": project,
+        "total_memories": total,
+        "message": f"Saved '{title}' to Milkyway. Visible in the dashboard and to other connected AIs.",
     }
 
 
 @mcp.tool()
-def search_memories(query: str, limit: int = 10) -> list[dict]:
-    """Search memories by keyword (title, content, source AI, or project)."""
+def search_memories(query: str, limit: int = 10) -> dict:
+    """Search shared Milkyway memories by keyword."""
     get_user()
     init_app_tables()
-    like = f"%{query.strip()}%"
+    like = f"%{(query or '').strip()}%"
+    limit = max(1, min(int(limit or 10), 50))
     conn = connect()
     try:
         rows = conn.execute(
-            """
-            SELECT id, title, content, source_ai, project, created_at
-            FROM memories
-            WHERE title LIKE ? OR content LIKE ? OR source_ai LIKE ? OR project LIKE ?
-            ORDER BY created_at DESC LIMIT ?
-            """,
-            (like, like, like, like, max(1, min(limit, 50))),
+            """SELECT id, title, content, source_ai, project, created_at FROM memories
+               WHERE title LIKE ? OR content LIKE ? OR source_ai LIKE ? OR project LIKE ?
+               ORDER BY created_at DESC LIMIT ?""",
+            (like, like, like, like, limit),
         ).fetchall()
-        return [dict(r) for r in rows]
+        items = [dict(r) for r in rows]
     finally:
         conn.close()
+    return {"ok": True, "query": query, "count": len(items), "memories": items}
 
 
 @mcp.tool()
-def list_memories(limit: int = 20, project: Optional[str] = None) -> list[dict]:
-    """List recent memories. Optionally filter by project name."""
+def list_memories(limit: int = 20, project: Optional[str] = None) -> dict:
+    """List recent memories from Milkyway."""
     get_user()
     init_app_tables()
+    limit = max(1, min(int(limit or 20), 50))
     conn = connect()
     try:
         if project:
             rows = conn.execute(
-                """
-                SELECT id, title, content, source_ai, project, created_at
-                FROM memories WHERE project = ?
-                ORDER BY created_at DESC LIMIT ?
-                """,
-                (project, max(1, min(limit, 50))),
+                """SELECT id, title, content, source_ai, project, created_at FROM memories
+                   WHERE project = ? ORDER BY created_at DESC LIMIT ?""",
+                (project, limit),
             ).fetchall()
         else:
             rows = conn.execute(
-                """
-                SELECT id, title, content, source_ai, project, created_at
-                FROM memories ORDER BY created_at DESC LIMIT ?
-                """,
-                (max(1, min(limit, 50)),),
+                """SELECT id, title, content, source_ai, project, created_at FROM memories
+                   ORDER BY created_at DESC LIMIT ?""",
+                (limit,),
             ).fetchall()
-        return [dict(r) for r in rows]
+        items = [dict(r) for r in rows]
     finally:
         conn.close()
+    return {"ok": True, "count": len(items), "memories": items}
 
 
 @mcp.tool()
 def get_memory(memory_id: int) -> dict:
-    """Get a single memory by its ID."""
+    """Get one memory by ID."""
     get_user()
     init_app_tables()
     conn = connect()
     try:
         row = conn.execute(
             "SELECT id, title, content, source_ai, project, created_at FROM memories WHERE id = ?",
-            (memory_id,),
+            (int(memory_id),),
         ).fetchone()
-        if not row:
-            return {"ok": False, "error": f"Memory {memory_id} not found"}
-        return {"ok": True, **dict(row)}
     finally:
         conn.close()
+    if not row:
+        return {"ok": False, "error": f"Memory {memory_id} not found"}
+    return {"ok": True, "memory": dict(row)}
 
 
 @mcp.tool()
@@ -192,10 +179,10 @@ def delete_memory(memory_id: int) -> dict:
     init_app_tables()
     conn = connect()
     try:
-        row = conn.execute("SELECT title FROM memories WHERE id = ?", (memory_id,)).fetchone()
+        row = conn.execute("SELECT title FROM memories WHERE id = ?", (int(memory_id),)).fetchone()
         if not row:
             return {"ok": False, "error": f"Memory {memory_id} not found"}
-        conn.execute("DELETE FROM memories WHERE id = ?", (memory_id,))
+        conn.execute("DELETE FROM memories WHERE id = ?", (int(memory_id),))
         conn.commit()
         title = row["title"]
     finally:
@@ -205,31 +192,30 @@ def delete_memory(memory_id: int) -> dict:
 
 
 @mcp.tool()
-def list_projects() -> list[dict]:
-    """List all projects that memories can be attached to."""
+def list_projects() -> dict:
+    """List projects."""
     get_user()
     init_app_tables()
     conn = connect()
     try:
-        rows = conn.execute(
-            "SELECT id, name, description, created_at FROM projects ORDER BY name"
-        ).fetchall()
-        return [dict(r) for r in rows]
+        rows = conn.execute("SELECT id, name, description, created_at FROM projects ORDER BY name").fetchall()
+        items = [dict(r) for r in rows]
     finally:
         conn.close()
+    return {"ok": True, "count": len(items), "projects": items}
 
 
 @mcp.tool()
 def create_project(name: str, description: str = "") -> dict:
-    """Create a new project for grouping memories."""
+    """Create a project."""
     user = get_user()
     init_app_tables()
+    name = (name or "").strip()
+    if not name:
+        return {"ok": False, "error": "name is required"}
     conn = connect()
     try:
-        cur = conn.execute(
-            "INSERT INTO projects (name, description) VALUES (?,?)",
-            (name.strip(), description.strip()),
-        )
+        cur = conn.execute("INSERT INTO projects (name, description) VALUES (?,?)", (name, (description or "").strip()))
         pid = cur.lastrowid
         conn.commit()
     finally:
@@ -240,38 +226,32 @@ def create_project(name: str, description: str = "") -> dict:
 
 @mcp.tool()
 def get_stats() -> dict:
-    """Return high-level stats about the shared memory store."""
+    """Show memory counts — use to verify saves worked."""
     get_user()
     init_app_tables()
     conn = connect()
     try:
         total = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
-        by_ai = conn.execute(
-            "SELECT source_ai, COUNT(*) as cnt FROM memories GROUP BY source_ai ORDER BY cnt DESC"
-        ).fetchall()
-        by_project = conn.execute(
-            "SELECT project, COUNT(*) as cnt FROM memories GROUP BY project ORDER BY cnt DESC"
-        ).fetchall()
+        by_ai = conn.execute("SELECT source_ai, COUNT(*) as cnt FROM memories GROUP BY source_ai ORDER BY cnt DESC").fetchall()
+        by_project = conn.execute("SELECT project, COUNT(*) as cnt FROM memories GROUP BY project ORDER BY cnt DESC").fetchall()
         projects = conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
-        return {
-            "ok": True,
-            "total_memories": total,
-            "total_projects": projects,
-            "by_ai": [dict(r) for r in by_ai],
-            "by_project": [dict(r) for r in by_project],
-        }
     finally:
         conn.close()
+    return {
+        "ok": True,
+        "total_memories": total,
+        "total_projects": projects,
+        "by_ai": [dict(r) for r in by_ai],
+        "by_project": [dict(r) for r in by_project],
+        "db_path": get_db_path(),
+    }
 
 
 def create_mcp_asgi_app(path: str = "/mcp"):
-    """Return the Streamable HTTP ASGI app for mounting at /mcp."""
     if hasattr(mcp, "streamable_http_app"):
         return mcp.streamable_http_app()
     if hasattr(mcp, "sse_app"):
         return mcp.sse_app()
     if hasattr(mcp, "http_app"):
         return mcp.http_app()
-    raise RuntimeError(
-        "Could not create MCP ASGI app. Install mcp>=2.0 and use MCPServer with streamable HTTP support."
-    )
+    raise RuntimeError("Could not create MCP ASGI app. Install mcp>=2.0.")
