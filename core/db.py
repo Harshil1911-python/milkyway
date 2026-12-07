@@ -1,4 +1,4 @@
-"""Shared SQLite helpers for dashboard + MCP."""
+"""Shared SQLite helpers for dashboard + MCP — MUST use the same path everywhere."""
 from __future__ import annotations
 
 import os
@@ -9,17 +9,22 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def get_db_path() -> str:
-    return os.environ.get(
-        "MILKYWAY_DB",
-        os.environ.get("DATABASE_PATH", str(ROOT / "milkyway.db")),
-    )
+    if os.environ.get("MILKYWAY_DB"):
+        return os.environ["MILKYWAY_DB"]
+    if os.environ.get("DATABASE_PATH"):
+        return os.environ["DATABASE_PATH"]
+    if os.environ.get("RENDER") or os.environ.get("RENDER_EXTERNAL_URL"):
+        return "/tmp/milkyway/milkyway.db"
+    return str(ROOT / "milkyway.db")
 
 
 def connect() -> sqlite3.Connection:
     path = get_db_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, check_same_thread=False)
+    conn = sqlite3.connect(path, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 
@@ -119,26 +124,13 @@ def init_app_tables(conn: sqlite3.Connection | None = None):
             conn.executemany(
                 "INSERT INTO memories (title, content, source_ai, project) VALUES (?,?,?,?)",
                 [
-                    (
-                        "Project Architecture Decision",
-                        "Decided to use SQLite + MCP for local/remote context sharing between AIs",
-                        "Claude",
-                        "Milkyway Core",
-                    ),
-                    (
-                        "User Preference",
-                        "Prefers concise technical answers and always explain decisions.",
-                        "Grok",
-                        "Personal",
-                    ),
+                    ("Project Architecture Decision", "Decided to use SQLite + MCP for context sharing between AIs", "Claude", "Milkyway Core"),
+                    ("User Preference", "Prefers concise technical answers and always explain decisions.", "Grok", "Personal"),
                 ],
             )
             conn.executemany(
                 "INSERT INTO projects (name, description) VALUES (?,?)",
-                [
-                    ("Milkyway Core", "Shared memory via MCP"),
-                    ("Personal", "Preferences and notes"),
-                ],
+                [("Milkyway Core", "Shared memory via MCP"), ("Personal", "Preferences and notes")],
             )
             conn.commit()
     finally:
