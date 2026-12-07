@@ -1,12 +1,8 @@
 """
 Milkyway ASGI entrypoint for Render / uvicorn.
 
-Routes:
-  /mcp  and  /mcp/*  -> authenticated MCP Streamable HTTP
-  everything else   -> Flask (dashboard + OAuth)
-
-Unauthenticated MCP requests receive an OAuth 401 challenge so Claude
-detects the connector as requiring sign-in.
+  /mcp*  -> MCP Streamable HTTP (OAuth Bearer required)
+  /*     -> Flask dashboard + OAuth endpoints
 """
 from __future__ import annotations
 
@@ -40,7 +36,14 @@ try:
 except ImportError:
     from starlette.middleware.wsgi import WSGIMiddleware
 
-mcp_raw = create_mcp_asgi_app(path="/mcp")
+try:
+    mcp_raw = create_mcp_asgi_app(path="/mcp")
+    _mcp_mount = "/mcp"
+except Exception as e:
+    print(f"[milkyway] create with /mcp failed: {e}; trying root")
+    mcp_raw = create_mcp_asgi_app(path="/")
+    _mcp_mount = "/"
+
 flask_asgi = WSGIMiddleware(flask_app)
 
 
@@ -65,8 +68,9 @@ def _public_base(scope: Scope) -> str:
 
 
 class MCPAuthASGI:
-    def __init__(self, app: ASGIApp):
+    def __init__(self, app: ASGIApp, mount: str = "/mcp"):
         self.app = app
+        self.mount = mount
 
     async def _unauthorized(self, scope: Scope, send: Send):
         base = _public_base(scope)
@@ -77,7 +81,7 @@ class MCPAuthASGI:
             (b"content-length", str(len(body)).encode()),
             (b"www-authenticate", f'Bearer realm="milkyway", resource_metadata="{metadata_url}"'.encode()),
             (b"access-control-allow-origin", b"*"),
-            (b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id"),
+            (b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version"),
             (b"access-control-expose-headers", b"WWW-Authenticate, Mcp-Session-Id"),
         ]
         await send({"type": "http.response.start", "status": 401, "headers": headers})
@@ -89,7 +93,7 @@ class MCPAuthASGI:
                 headers = [
                     (b"access-control-allow-origin", b"*"),
                     (b"access-control-allow-methods", b"GET, POST, DELETE, OPTIONS"),
-                    (b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id"),
+                    (b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version"),
                     (b"access-control-max-age", b"86400"),
                     (b"content-length", b"0"),
                 ]
@@ -102,10 +106,7 @@ class MCPAuthASGI:
                 for k, v in (scope.get("headers") or [])
             }
             auth = headers.get("authorization", "")
-            token = ""
-            if auth.lower().startswith("bearer "):
-                token = auth[7:].strip()
-
+            token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             user = get_user_for_token(token) if token else None
             if not user:
                 await self._unauthorized(scope, send)
@@ -113,11 +114,19 @@ class MCPAuthASGI:
 
             set_user(user)
 
+            scope = dict(scope)
+            path = scope.get("path") or ""
+            if self.mount in ("", "/") and path.startswith("/mcp"):
+                new_path = path[4:] or "/"
+                scope["path"] = new_path
+                if "raw_path" in scope:
+                    scope["raw_path"] = new_path.encode("utf-8")
+
             async def send_wrapper(message):
                 if message["type"] == "http.response.start":
                     hdrs = list(message.get("headers") or [])
                     hdrs.append((b"access-control-allow-origin", b"*"))
-                    hdrs.append((b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id"))
+                    hdrs.append((b"access-control-allow-headers", b"Authorization, Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version"))
                     hdrs.append((b"access-control-expose-headers", b"WWW-Authenticate, Mcp-Session-Id"))
                     message = {**message, "headers": hdrs}
                 await send(message)
@@ -131,7 +140,7 @@ class MCPAuthASGI:
         await self.app(scope, receive, send)
 
 
-mcp_asgi = MCPAuthASGI(mcp_raw)
+mcp_asgi = MCPAuthASGI(mcp_raw, mount=_mcp_mount)
 
 
 @asynccontextmanager
@@ -141,11 +150,22 @@ async def lifespan(app: Starlette):
         async with sm.run():
             yield
         return
-    router = getattr(mcp_raw, "router", None)
-    if router is not None and hasattr(router, "lifespan_context"):
-        async with router.lifespan_context(mcp_raw):
-            yield
-        return
+    for obj in (mcp_raw, getattr(mcp_raw, "router", None)):
+        if obj is None:
+            continue
+        ctx = getattr(obj, "lifespan_context", None) or getattr(obj, "lifespan", None)
+        if ctx is not None:
+            try:
+                async with ctx(mcp_raw):
+                    yield
+                return
+            except TypeError:
+                try:
+                    async with ctx():
+                        yield
+                    return
+                except Exception:
+                    pass
     yield
 
 
