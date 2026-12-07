@@ -248,10 +248,40 @@ def get_stats() -> dict:
 
 
 def create_mcp_asgi_app(path: str = "/mcp"):
-    if hasattr(mcp, "streamable_http_app"):
-        return mcp.streamable_http_app()
-    if hasattr(mcp, "sse_app"):
-        return mcp.sse_app()
-    if hasattr(mcp, "http_app"):
-        return mcp.http_app()
-    raise RuntimeError("Could not create MCP ASGI app. Install mcp>=2.0.")
+    """Build Streamable HTTP ASGI app. Try several SDK shapes for Claude remote MCP."""
+    errors = []
+    ts = _transport_security()
+    base_attempts = [
+        {"streamable_http_path": path},
+        {"path": path},
+        {"transport": "streamable-http", "path": path},
+        {},
+    ]
+    attempts = []
+    for kwargs in base_attempts:
+        if ts is not None:
+            attempts.append(("streamable_http_app", {**kwargs, "transport_security": ts}))
+            attempts.append(("http_app", {**kwargs, "transport_security": ts}))
+        attempts.append(("streamable_http_app", kwargs))
+        attempts.append(("http_app", kwargs))
+    attempts.append(("sse_app", {}))
+
+    for attr, kwargs in attempts:
+        fn = getattr(mcp, attr, None)
+        if not callable(fn):
+            continue
+        try:
+            app = fn(**kwargs)
+            print(f"[milkyway] MCP ASGI via {attr}({kwargs})")
+            return app
+        except TypeError as e:
+            errors.append(f"{attr}{kwargs}: {e}")
+            try:
+                app = fn()
+                print(f"[milkyway] MCP ASGI via {attr}()")
+                return app
+            except Exception as e2:
+                errors.append(f"{attr}(): {e2}")
+        except Exception as e:
+            errors.append(f"{attr}{kwargs}: {e}")
+    raise RuntimeError("Could not create MCP HTTP app. Tried: " + "; ".join(errors))
