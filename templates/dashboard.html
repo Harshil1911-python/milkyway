@@ -17,19 +17,19 @@
         {% if profile and profile.photo %}
         <img src="{{ url_for('static', filename=profile.photo) }}" alt="Profile" class="avatar-img">
         {% else %}
-        <img src="{{ url_for('static', filename='avatar.png') }}" alt="Profile" class="avatar-img">
+        <img src="{{ url_for('static', filename='avatar.png') }}" alt="Profile" class="avatar-img" onerror="this.style.background='var(--accent)'">
         {% endif %}
         <div>
             <h2>Welcome back, {{ profile.name if profile else 'Explorer' }}</h2>
             <p class="desc">Explore the Milkyway</p>
         </div>
     </div>
-    <button type="button" class="edit-profile-btn welcome-edit-btn" id="openProfileModalDash" title="Edit profile">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+    <button type="button" class="edit-profile-btn" id="openProfileModalDash" title="Edit profile">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
     </button>
 </div>
 
-<div class="stats-grid" style="grid-template-columns: repeat(4, 1fr);">
+<div class="stats-grid">
     <div class="stat-card">
         <p class="stat-label">TOTAL MEMORIES</p>
         <h3 class="stat-value">{{ total_memories }}</h3>
@@ -52,6 +52,17 @@
     </div>
 </div>
 
+<div class="charts-grid">
+    <div class="chart-card">
+        <h3>Memory growth</h3>
+        <div class="chart-wrap"><canvas id="memoryChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+        <h3>Activity / requests</h3>
+        <div class="chart-wrap"><canvas id="requestsChart"></canvas></div>
+    </div>
+</div>
+
 <div class="bottom-grid">
     <div class="panel">
         <div class="panel-header">
@@ -63,31 +74,27 @@
             <div class="memory-item">
                 <div class="memory-info">
                     <h4>{{ mem.title }}</h4>
-                    <p>{{ mem.content[:90] }}{% if mem.content|length > 90 %}...{% endif %}</p>
-                    <div class="memory-meta">
-                        <span class="tag">{{ mem.source_ai }}</span>
-                        <span class="project-tag">{{ mem.project }}</span>
-                    </div>
+                    <p>{{ mem.content[:120] if mem.content else '' }}{% if mem.content and mem.content|length > 120 %}…{% endif %}</p>
                 </div>
+                <span class="badge">{{ mem.source_ai or 'Manual' }}</span>
             </div>
             {% else %}
-            <div class="empty-state"><p>No memories yet</p></div>
+            <div class="memory-item"><div class="memory-info"><p>No memories yet. Ask Claude to save_memory or add one here.</p></div></div>
             {% endfor %}
         </div>
     </div>
     <div class="panel">
-        <div class="panel-header"><h3>Recent Activity</h3></div>
-        <div class="panel-body activity-list">
+        <div class="panel-header"><h3>Recent activity</h3></div>
+        <div class="panel-body">
             {% for act in recent_activities %}
             <div class="activity-item">
-                <div class="activity-dot"></div>
-                <div class="activity-content">
-                    <p><strong>{{ act.action }}</strong> — {{ act.details }}</p>
-                    <span class="time">{{ act.created_at }}</span>
+                <div>
+                    <strong>{{ act.action }}</strong>
+                    <span style="display:block;">{{ act.details }}</span>
                 </div>
             </div>
             {% else %}
-            <div class="empty-state"><p>No activity yet</p></div>
+            <div class="activity-item"><span>No activity yet.</span></div>
             {% endfor %}
         </div>
     </div>
