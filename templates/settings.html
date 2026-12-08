@@ -3,36 +3,40 @@
 {% block title %}Settings - Milkyway{% endblock %}
 {% block content %}
 <header class="top-bar">
-    <div><h1>Settings</h1><p class="subtitle">Configure your Milkyway workspace</p></div>
+    <div>
+        <h1>Settings</h1>
+        <p class="subtitle">Appearance, data, and preferences</p>
+    </div>
 </header>
 
-<div class="panel" style="margin-bottom:20px;">
-    <div class="panel-header"><h3>General</h3></div>
-    <div class="panel-body">
-        <div class="form-grid">
-            <div class="form-group"><label>Workspace Name</label><input type="text" value="Milkyway" disabled></div>
-            <div class="form-group"><label>Default AI</label>
-                <select disabled><option>Claude</option><option>Grok</option><option>GPT-4</option></select>
-            </div>
+<div class="panel" style="margin-bottom:16px;">
+    <div class="panel-header"><h3>Appearance</h3></div>
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);margin-bottom:12px;font-size:13.5px;">Choose light or dark mode. Saved on this device.</p>
+        <div class="theme-switch">
+            <button type="button" data-theme-option="light">☀️ Light</button>
+            <button type="button" data-theme-option="dark">🌙 Dark</button>
         </div>
-        <p style="color:#9b95ad;font-size:13px;margin-top:12px;">More settings coming soon.</p>
+        <p style="color:var(--text-muted);margin-top:14px;font-size:12.5px;">
+            Shortcuts: <strong>⌘/Ctrl+K</strong> search · <strong>⌘/Ctrl+B</strong> sidebar · <strong>Esc</strong> close
+        </p>
     </div>
 </div>
 
-<div class="panel" style="margin-bottom:20px;">
-    <div class="panel-header"><h3>Database</h3></div>
-    <div class="panel-body">
-        <p style="color:#5b5670;margin-bottom:12px;">SQLite file: <code>milkyway.db</code> (local)</p>
-        <button class="btn-dark" onclick="alert('Export coming soon')">Export JSON</button>
+<div class="panel" style="margin-bottom:16px;">
+    <div class="panel-header"><h3>Data</h3></div>
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);margin-bottom:12px;font-size:13.5px;">SQLite is shared by the dashboard and MCP tools.</p>
+        <button class="btn-dark" type="button" onclick="alert('Export coming soon')">Export JSON</button>
     </div>
 </div>
 
 <div class="panel">
     <div class="panel-header"><h3>About</h3></div>
-    <div class="panel-body">
-        <p style="color:#5b5670;line-height:1.6;">
-            <strong>Milkyway</strong> — Context sharing between AIs via MCP<br>
-            Version 0.1.0 · Built with Flask + SQLite
+    <div class="panel-body" style="padding:18px;">
+        <p style="color:var(--text-secondary);line-height:1.6;font-size:13.5px;">
+            <strong>Milkyway</strong> — Shared memory for AIs via MCP<br>
+            Version 0.2.0 · Flask + MCP Streamable HTTP
         </p>
     </div>
 </div>
