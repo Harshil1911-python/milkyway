@@ -15,22 +15,27 @@
 <div class="app-container" id="app">
     <aside class="sidebar" id="sidebar">
         <div class="logo">
-            <div class="logo-images">
-                <img src="{{ url_for('static', filename='logo-full.png') }}" alt="Milkyway" class="logo-full" onerror="this.style.display='none'">
-                <img src="{{ url_for('static', filename='logo-icon.png') }}" alt="Milkyway" class="logo-compact" onerror="this.style.display='none'">
-                <strong class="logo-fallback" style="font-size:15px;letter-spacing:-0.02em;">Milkyway</strong>
-            </div>
+            <a href="/" class="logo-images" title="Milkyway">
+                <span class="logo-full logo-wordmark" aria-label="Milkyway">
+                    <img src="{{ url_for('static', filename='logo-wordmark.svg') }}" alt="Milkyway">
+                </span>
+                <img src="{{ url_for('static', filename='logo-icon.png') }}" alt="Milkyway" class="logo-compact">
+            </a>
             <button type="button" class="sidebar-toggle" id="sidebarToggle" title="Collapse sidebar (⌘B)">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="icon-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="3" y="3" width="18" height="18" rx="2"/>
                     <path d="M9 3v18"/>
+                </svg>
+                <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/>
+                    <path d="M15 3v18"/>
                 </svg>
             </button>
         </div>
 
         <button type="button" class="sidebar-search-btn" id="openCmdk" title="Search (⌘K)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <span>Search milkyway…</span>
+            <span class="search-label">Search Milkyway</span>
             <span class="kbd"><span class="kbd-mod">⌘</span>K</span>
         </button>
 
@@ -93,16 +98,18 @@
             </a>
         </nav>
 
-        <div class="sidebar-footer">
-            <div class="user-card" id="openProfileModal" title="Edit profile">
-                {% if profile and profile.photo %}
-                <img src="{{ url_for('static', filename=profile.photo) }}" alt="">
-                {% else %}
-                <img src="{{ url_for('static', filename='avatar.png') }}" alt="" onerror="this.style.background='#7c5cfc';this.src=''">
-                {% endif %}
-                <div class="user-meta">
-                    <div class="name">{{ profile.name if profile else 'Explorer' }}</div>
-                    <div class="role">{{ profile.role if profile else 'Administrator' }}</div>
+        <div class="sidebar-bottom">
+            <div class="sidebar-footer">
+                <div class="user-card" id="openProfileModal" title="Edit profile">
+                    {% if profile and profile.photo %}
+                    <img src="{{ url_for('static', filename=profile.photo) }}" alt="">
+                    {% else %}
+                    <img src="{{ url_for('static', filename='avatar.png') }}" alt="" onerror="this.style.background='#7c5cfc';this.src=''">
+                    {% endif %}
+                    <div class="user-meta">
+                        <div class="name">{{ profile.name if profile else 'Explorer' }}</div>
+                        <div class="role">{{ profile.role if profile else 'Administrator' }}</div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -127,7 +134,7 @@
   <div class="cmdk" role="dialog" aria-label="Command menu">
     <div class="cmdk-input-wrap">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-      <input id="cmdkInput" type="text" placeholder="Search pages, actions…" autocomplete="off" spellcheck="false">
+      <input id="cmdkInput" type="text" placeholder="Search Milkyway" autocomplete="off" spellcheck="false">
       <span class="esc">esc</span>
     </div>
     <div class="cmdk-list" id="cmdkList"></div>
@@ -170,6 +177,23 @@
       </div>
     </form>
     <button type="button" id="closeProfileModal" style="display:none"></button>
+  </div>
+</div>
+
+<!-- Chart lightbox -->
+<div class="chart-lightbox" id="chartLightbox" aria-hidden="true">
+  <div class="chart-lightbox-inner">
+    <div class="chart-lightbox-toolbar">
+      <span id="chartLightboxTitle">Chart</span>
+      <div class="chart-lightbox-actions">
+        <button type="button" id="chartZoomOut" title="Zoom out">−</button>
+        <button type="button" id="chartZoomIn" title="Zoom in">+</button>
+        <button type="button" id="chartLightboxClose" title="Close">✕</button>
+      </div>
+    </div>
+    <div class="chart-lightbox-canvas-wrap">
+      <canvas id="chartLightboxCanvas"></canvas>
+    </div>
   </div>
 </div>
 

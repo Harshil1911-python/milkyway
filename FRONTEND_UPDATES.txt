@@ -1,0 +1,44 @@
+Milkyway frontend update package
+================================
+
+Replace these files in your project (overwrite):
+
+  templates/base.html
+  templates/memories.html
+  static/style.css
+  static/app.js
+  static/logo-wordmark.svg   (NEW - required)
+
+What changed
+------------
+1. Logo
+   - Expanded sidebar: logo-wordmark.svg
+   - Dark mode: wordmark + compact icon turn white
+   - Collapsed: icon only
+
+2. Sidebar toggle
+   - Expanded: next to the logo
+   - Collapsed: icon button under logo
+
+3. Search
+   - Label: "Search Milkyway"
+   - Collapsed: no rectangular box behind icon
+
+4. Dark mode
+   - Sidebar background: #232323
+   - Page background: pitch black
+
+5. Charts
+   - Click chart to open lightbox
+   - Zoom in / zoom out
+   - Close with X, Escape, or backdrop
+
+6. SPA navigation
+   - Internal links update without full page reload
+
+7. Memories
+   - Memory pin icon in page title
+   - Redesigned card layout
+
+After extracting, hard-refresh the browser (Ctrl+Shift+R / Cmd+Shift+R)
+so CSS/JS cache is cleared.

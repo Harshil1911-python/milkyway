@@ -411,10 +411,102 @@
     });
   }
 
+
+  /* ---------- Chart lightbox (click to enlarge + zoom) ---------- */
+  var __lbChart = null;
+  var __lbZoom = 1;
+  var __lbConfig = null;
+
+  function openChartLightbox(title, config) {
+    var box = document.getElementById('chartLightbox');
+    var titleEl = document.getElementById('chartLightboxTitle');
+    var canvas = document.getElementById('chartLightboxCanvas');
+    if (!box || !canvas || typeof Chart === 'undefined') return;
+    if (titleEl) titleEl.textContent = title || 'Chart';
+    __lbZoom = 1;
+    __lbConfig = JSON.parse(JSON.stringify(config));
+    if (__lbChart) { try { __lbChart.destroy(); } catch (e) {} __lbChart = null; }
+    box.classList.add('open');
+    box.setAttribute('aria-hidden', 'false');
+    // slight delay so canvas has size
+    setTimeout(function () {
+      var ctx = canvas.getContext('2d');
+      var conf = JSON.parse(JSON.stringify(__lbConfig));
+      conf.options = conf.options || {};
+      conf.options.responsive = true;
+      conf.options.maintainAspectRatio = false;
+      __lbChart = new Chart(ctx, conf);
+      applyLbZoom();
+    }, 40);
+  }
+
+  function applyLbZoom() {
+    var wrap = document.querySelector('.chart-lightbox-canvas-wrap');
+    if (!wrap) return;
+    wrap.style.transform = 'scale(' + __lbZoom + ')';
+    wrap.style.transformOrigin = 'center top';
+  }
+
+  function closeChartLightbox() {
+    var box = document.getElementById('chartLightbox');
+    if (box) {
+      box.classList.remove('open');
+      box.setAttribute('aria-hidden', 'true');
+    }
+    if (__lbChart) { try { __lbChart.destroy(); } catch (e) {} __lbChart = null; }
+    __lbConfig = null;
+    __lbZoom = 1;
+  }
+
+  function initChartLightbox() {
+    var closeBtn = document.getElementById('chartLightboxClose');
+    var zin = document.getElementById('chartZoomIn');
+    var zout = document.getElementById('chartZoomOut');
+    var box = document.getElementById('chartLightbox');
+    if (closeBtn) closeBtn.onclick = closeChartLightbox;
+    if (box) {
+      box.onclick = function (e) {
+        if (e.target === box) closeChartLightbox();
+      };
+    }
+    if (zin) zin.onclick = function () {
+      __lbZoom = Math.min(2.5, __lbZoom + 0.2);
+      applyLbZoom();
+    };
+    if (zout) zout.onclick = function () {
+      __lbZoom = Math.max(0.6, __lbZoom - 0.2);
+      applyLbZoom();
+    };
+  }
+
+  function wireChartCards() {
+    document.querySelectorAll('.chart-card').forEach(function (card) {
+      if (card.__wired) return;
+      card.__wired = true;
+      card.addEventListener('click', function () {
+        var canvas = card.querySelector('canvas');
+        if (!canvas || !window.__milkywayCharts) return;
+        var chart = window.__milkywayCharts.find(function (c) { return c && c.canvas === canvas; });
+        if (!chart) return;
+        var title = (card.querySelector('h3') || {}).textContent || 'Chart';
+        var config = {
+          type: chart.config.type,
+          data: JSON.parse(JSON.stringify(chart.data)),
+          options: JSON.parse(JSON.stringify(chart.options || {}))
+        };
+        openChartLightbox(title, config);
+      });
+    });
+  }
+
   function initPageScripts() {
     initProfileModal();
     initThemeButtons();
     initCharts();
+    initChartLightbox();
+    // wire after charts may async-load
+    setTimeout(wireChartCards, 400);
+    setTimeout(wireChartCards, 1200);
   }
 
   /* ---------- Shortcuts ---------- */
@@ -437,6 +529,7 @@
     // Escape
     if (e.key === 'Escape') {
       closeCmdk();
+      closeChartLightbox();
       var modal = document.getElementById('profileModal');
       if (modal) modal.classList.remove('open');
     }
