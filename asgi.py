@@ -24,6 +24,13 @@ from routes.oauth import oauth_bp
 if "oauth" not in flask_app.blueprints:
     flask_app.register_blueprint(oauth_bp)
 
+try:
+    from routes.charts_api import charts_bp
+    if "charts_api" not in flask_app.blueprints:
+        flask_app.register_blueprint(charts_bp)
+except Exception as e:
+    print("[milkyway] charts blueprint:", e)
+
 from core.oauth_store import ensure_oauth_tables, get_user_for_token
 from mcp_milkyway.context import set_user
 
